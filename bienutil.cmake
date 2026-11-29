@@ -136,11 +136,21 @@ if(0)
   )
 endif(0)
 
+# BIENUTIL_NO_LIBUUID: on Linux, make a UUID without libuuid - a random one ( RFC 9562's version 4 ) of the kernel's
+#  getrandom(), written and read by bienutil itself ( _compat.inl ) - and link no libuuid. Off by default: libuuid's
+#  UUIDs, as always. For a library given to others, whose machines may have no libuuid.so.1 ( a manylinux wheel may not
+#  ask for it ). macOS's and Windows' UUIDs are the system's own either way. Every file of a program is compiled one way:
+#  the definition is the whole build's.
+option(BIENUTIL_NO_LIBUUID "Linux: UUIDs made by bienutil itself, no libuuid linked." OFF)
 if(LINUX)
   # Linux only
-  link_libraries(
-    uuid
-  )
+  if(BIENUTIL_NO_LIBUUID)
+    add_compile_definitions(BIENUTIL_NO_LIBUUID)
+  else()
+    link_libraries(
+      uuid
+    )
+  endif()
 endif(LINUX)
 
 if(MOD_USE_VULKAN EQUAL 1)

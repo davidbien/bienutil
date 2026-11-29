@@ -41,6 +41,12 @@
 #ifdef __ANDROID__
 #include <linux/uuid.h>
 typedef guid_t uuid_t;
+#elif defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID )
+// No libuuid ( bienutil.cmake, BIENUTIL_NO_LIBUUID ): its type as it is, made and written by _compat.inl.
+#include <sys/random.h>
+#include <time.h>
+#include <cstdint>
+typedef unsigned char uuid_t[ 16 ];
 #else
 #include <uuid/uuid.h>
 #endif // !__ANDROID__

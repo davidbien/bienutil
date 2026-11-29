@@ -352,6 +352,50 @@ UUIDCreate( vtyUUID & _ruuid ) noexcept
   (void)UuidCreate( &_ruuid ); // Not much to do on failure...
 #elif defined( __ANDROID__ )
   memset( &_ruuid, 0, sizeof( _ruuid ) ); // We need to get this working for Android eventually.
+#elif defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID )
+  // A random UUID, RFC 9562's version 4: 122 bits of the kernel's random source - getrandom(), glibc's since 2.25 -
+  //  the version in the high nibble of byte 6 and the variant ( 10 ) in the high bits of byte 8, as libuuid's
+  //  uuid_generate() makes one where it has a random source.
+  size_t nGot = 0;
+  while ( nGot < sizeof( _ruuid ) )
+  {
+    const ssize_t n = getrandom( _ruuid + nGot, sizeof( _ruuid ) - nGot, 0 );
+    if ( n > 0 )
+      nGot += size_t( n );
+    else if ( ( n < 0 ) && ( EINTR != errno ) )
+      break;
+  }
+  if ( nGot < sizeof( _ruuid ) ) // No random source ( a kernel before 3.17 ): /dev/urandom, else the time and an address.
+  {
+    const int fd = open( "/dev/urandom", O_RDONLY | O_CLOEXEC );
+    if ( fd >= 0 )
+    {
+      while ( nGot < sizeof( _ruuid ) )
+      {
+        const ssize_t n = read( fd, _ruuid + nGot, sizeof( _ruuid ) - nGot );
+        if ( n > 0 )
+          nGot += size_t( n );
+        else if ( ( n < 0 ) && ( EINTR == errno ) )
+          continue;
+        else
+          break;
+      }
+      close( fd );
+    }
+    if ( nGot < sizeof( _ruuid ) )
+    {
+      struct timespec ts;
+      clock_gettime( CLOCK_REALTIME, &ts );
+      uint64_t u = ( uint64_t( ts.tv_sec ) * 1000000000u + uint64_t( ts.tv_nsec ) ) ^ uint64_t( uintptr_t( &_ruuid ) ) ^ ( uint64_t( getpid() ) << 32 );
+      for ( ; nGot < sizeof( _ruuid ); ++nGot )
+      {
+        u = u * 6364136223846793005u + 1442695040888963407u; // Knuth's MMIX step.
+        _ruuid[ nGot ] = (unsigned char)( u >> 56 );
+      }
+    }
+  }
+  _ruuid[ 6 ] = (unsigned char)( ( _ruuid[ 6 ] & 0x0F ) | 0x40 );
+  _ruuid[ 8 ] = (unsigned char)( ( _ruuid[ 8 ] & 0x3F ) | 0x80 );
 #elif defined( __APPLE__ ) || defined( __linux__ )
   uuid_generate( _ruuid );
 #endif
@@ -389,7 +433,21 @@ UUIDToString( const vtyUUID & _ruuid, char * _rgcBuffer, const size_t _knBuf ) n
     return -1;
   }
   uuid_string_t ustOut;
+#if defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID )
+  // As uuid_unparse_lower(): 8-4-4-4-12 hexadecimal digits, lower case.
+  static const char s_rgcHex[] = "0123456789abcdef";
+  char * pc = ustOut;
+  for ( size_t n = 0; n < sizeof( _ruuid ); ++n )
+  {
+    if ( ( 4 == n ) || ( 6 == n ) || ( 8 == n ) || ( 10 == n ) )
+      *pc++ = '-';
+    *pc++ = s_rgcHex[ _ruuid[ n ] >> 4 ];
+    *pc++ = s_rgcHex[ _ruuid[ n ] & 0x0F ];
+  }
+  *pc = 0;
+#else
   uuid_unparse_lower( _ruuid, ustOut );
+#endif
   memcpy( _rgcBuffer, ustOut, ( std::min )( sizeof( ustOut ), _knBuf ) );
   _rgcBuffer[ _knBuf - 1 ] = 0;
   return 0;
@@ -432,7 +490,35 @@ UUIDFromString( const char * _rgcBuffer, vtyUUID & _ruuid ) noexcept
   vtyUUIDString uusBuf;
   memcpy( uusBuf, _rgcBuffer, vkstUUIDNChars );
   uusBuf[ vkstUUIDNChars ] = 0;
+#if defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID )
+  // As uuid_parse(): 8-4-4-4-12 hexadecimal digits of either case, the hyphens where they are, nothing else.
+  int iParseUuid = 0;
+  {
+    uuid_t uuid;
+    const char * pc = uusBuf;
+    for ( size_t n = 0; ( n < sizeof( uuid ) ) && !iParseUuid; ++n )
+    {
+      if ( ( 4 == n ) || ( 6 == n ) || ( 8 == n ) || ( 10 == n ) )
+      {
+        if ( '-' != *pc++ )
+          iParseUuid = -1;
+      }
+      int rgnNibble[ 2 ];
+      for ( int i = 0; i < 2; ++i, ++pc )
+      {
+        const char c = *pc;
+        rgnNibble[ i ] = ( ( c >= '0' ) && ( c <= '9' ) ) ? ( c - '0' ) : ( ( c >= 'a' ) && ( c <= 'f' ) ) ? ( c - 'a' + 10 ) : ( ( c >= 'A' ) && ( c <= 'F' ) ) ? ( c - 'A' + 10 ) : -1;
+        if ( rgnNibble[ i ] < 0 )
+          iParseUuid = -1;
+      }
+      uuid[ n ] = (unsigned char)( ( rgnNibble[ 0 ] << 4 ) | ( rgnNibble[ 1 ] & 0x0F ) );
+    }
+    if ( !iParseUuid )
+      memcpy( _ruuid, uuid, sizeof uuid );
+  }
+#else
   int iParseUuid = ::uuid_parse( uusBuf, _ruuid );
+#endif
   if ( !!iParseUuid )
   {
     errno = EINVAL;

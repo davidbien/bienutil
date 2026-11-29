@@ -24,7 +24,19 @@ cmake --build out/build/release && ctest --test-dir out/build/release
 - `test/iotest.cpp`: `MemFile` and `MemStream` ( `memfile.h` ), the file functions of `_compat.h` / `_compat.inl`, and
   `FileObj` and `FileMappingObj` ( `_fdobjs.h` ), and `FdReadRotating` ( `fdrotbuf.h` ) - lexang's input - of files and pipes.
 
+- `test/uuidtest.cpp`: `UUIDCreate()`, `UUIDToString()` and `UUIDFromString()` ( `_compat.inl` ) - built twice on
+  Linux, of libuuid and as `uuidtest_nolibuuid` with `BIENUTIL_NO_LIBUUID`, the same assertions of each.
+
 They are what invalid, xmlp, lexang and dgraph use of bienutil.
+
+## UUIDs without libuuid
+
+On Linux bienutil's UUIDs are libuuid's, and `bienutil.cmake` links every program with it. A project which sets
+`BIENUTIL_NO_LIBUUID` ( `-DBIENUTIL_NO_LIBUUID=ON`, or `set( BIENUTIL_NO_LIBUUID ON )` before it includes
+`bienutil.cmake` ) gets UUIDs made by bienutil itself - random ones, RFC 9562's version 4, of the kernel's `getrandom()`,
+written and read as libuuid writes and reads them - and no libuuid is linked: for a library given to machines which
+may not have `libuuid.so.1`. macOS's and Windows' UUIDs are the system's either way. The definition is the whole build's,
+so that every file of a program is compiled one way.
 
 Within another project they are built when it sets `BIENUTIL_BUILD_TESTS`. They run clean under
 `-fsanitize=address,undefined`. Error paths are tested in Release builds: in Debug, `Assert()` breaks before the throw.

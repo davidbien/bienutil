@@ -10,6 +10,7 @@
 # segarraytest: Google test based unit tests of SegArray, SegArrayRotatingBuffer and SegArrayView ( segarray.h ).
 # iotest: Google test based unit tests of MemFile and MemStream ( memfile.h ), the file functions of _compat.h and
 #   _compat.inl, FileObj and FileMappingObj ( _fdobjs.h ), and FdReadRotating ( fdrotbuf.h ).
+# uuidtest ( and on Linux uuidtest_nolibuuid ): the UUIDs of _compat.inl - below.
 
 include(GoogleTest)
 
@@ -33,3 +34,23 @@ foreach(BIENUTILTEST jsontest strwrsvtest strutiltest containertest segarraytest
   )
   gtest_discover_tests(${BIENUTILTEST})
 endforeach()
+
+# uuidtest: Google test based unit tests of UUIDCreate(), UUIDToString() and UUIDFromString() ( _compat.inl ). On Linux
+#   also uuidtest_nolibuuid, the same source with BIENUTIL_NO_LIBUUID: bienutil's own UUIDs, no libuuid ( bienutil.cmake ).
+#   Where the whole build is BIENUTIL_NO_LIBUUID the first is the second already.
+set(BIENUTIL_UUIDTESTS uuidtest)
+if(LINUX AND NOT BIENUTIL_NO_LIBUUID)
+  list(APPEND BIENUTIL_UUIDTESTS uuidtest_nolibuuid)
+endif()
+foreach(BIENUTILTEST ${BIENUTIL_UUIDTESTS})
+  add_executable (${BIENUTILTEST} uuidtest.cpp bienutiltest.h)
+  target_link_libraries(${BIENUTILTEST} bienutil gtest gtest_main)
+  target_compile_definitions( ${BIENUTILTEST}
+    PUBLIC __NDEBUG_THROW
+    PUBLIC TRACESENABLED=0
+  )
+  gtest_discover_tests(${BIENUTILTEST})
+endforeach()
+if(TARGET uuidtest_nolibuuid)
+  target_compile_definitions( uuidtest_nolibuuid PUBLIC BIENUTIL_NO_LIBUUID )
+endif()
