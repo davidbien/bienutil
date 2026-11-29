@@ -8,7 +8,7 @@
 //  CMakeLists.txt ): uuidtest of libuuid, uuidtest_nolibuuid with BIENUTIL_NO_LIBUUID ( bienutil's own version 4
 //  UUIDs ) - the same assertions of each, so that the two are seen to agree. Elsewhere once, of the system's UUIDs.
 // dbien
-// 29NOV2026
+// 28NOV2026
 
 #include "bienutiltest.h"
 #include <set>
