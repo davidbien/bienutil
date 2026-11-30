@@ -9,6 +9,8 @@
 // dbien
 // 27NOV2026
 
+#include <map>
+#include <vector>
 #include "bienutiltest.h"
 
 std::string g_strProgramName;
@@ -183,6 +185,39 @@ TEST( StrWRsv, Compare )
   EXPECT_TRUE( strA != strB );
   EXPECT_TRUE( strLong < strA );
   EXPECT_TRUE( ( strA <=> strA ) == 0 );
+}
+
+// The string object is made in the buffer, so the buffer is aligned as it, wherever a StrWRsv stands: after a single
+//  character in a structure, in an array, in a container's node. Before, a StrWRsv was aligned as a character and
+//  its string object stood at the address the member happened to have ( the undefined behavior sanitizer: "constructor
+//  call on misaligned address" in strwrsv.h ).
+template < class t_TyStr >
+static void AlignedWhereverItStands()
+{
+  typedef typename t_TyStr::_tyChar _TyChar;
+  struct _AfterAChar { char m_c; t_TyStr m_str; };
+  static_assert( alignof( t_TyStr ) >= alignof( std::basic_string< _TyChar > ) );
+  static_assert( alignof( _AfterAChar ) >= alignof( std::basic_string< _TyChar > ) );
+  std::basic_string< _TyChar > strLong( 200, _TyChar( 'x' ) ); // Longer than the reserve: a string object in the buffer.
+  std::vector< _AfterAChar > rg( 5 );
+  for ( _AfterAChar & r : rg )
+  {
+    r.m_str = t_TyStr( strLong );
+    EXPECT_EQ( reinterpret_cast< uintptr_t >( &r.m_str ) % alignof( std::basic_string< _TyChar > ), 0u );
+    EXPECT_EQ( r.m_str.length(), strLong.length() );
+  }
+  std::map< t_TyStr, int > map;
+  for ( int n = 0; n < 20; ++n )
+    map.emplace( t_TyStr( strLong + _TyChar( 'a' + n ) ), n );
+  for ( const auto & rkv : map )
+    EXPECT_EQ( reinterpret_cast< uintptr_t >( &rkv.first ) % alignof( std::basic_string< _TyChar > ), 0u );
+  EXPECT_EQ( map.size(), 20u );
+}
+TEST( StrWRsv, AlignedAsItsStringObject )
+{
+  AlignedWhereverItStands< _TyStr >();
+  AlignedWhereverItStands< _TyStr16 >();
+  EXPECT_EQ( sizeof( _TyStr ), 48u ); // The default reserve: its size as before, only its alignment more.
 }
 
 TEST( StrWRsv, Clear )

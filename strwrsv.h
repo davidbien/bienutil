@@ -12,6 +12,7 @@
 
 #include <string>
 #include <compare>
+#include <new>
 
 __BIENUTIL_BEGIN_NAMESPACE
 
@@ -336,16 +337,23 @@ public:
     return _ros;
   }
 protected:
+  // The string object made in the buffer by placement new: std::launder, since the buffer is an array of characters
+  //  and the object is not reached through the pointer new gave.
   t_tyStrBase *_PGetStrBase()
   {
-    return static_cast<t_tyStrBase *>((void *)m_rgtcBuffer);
+    return std::launder(reinterpret_cast<t_tyStrBase *>(m_rgtcBuffer));
   }
   const t_tyStrBase *_PGetStrBase() const
   {
-    return static_cast<const t_tyStrBase *>((const void *)m_rgtcBuffer);
+    return std::launder(reinterpret_cast<const t_tyStrBase *>(m_rgtcBuffer));
   }
 
-  _tyChar m_rgtcBuffer[t_kstReserve]{}; // This may contain a null terminated string or it may contain the string object.
+  // Aligned as the string object which may be made in it: an array of characters is aligned as a character, and a
+  //  StrWRsv after a smaller member - or in a node of a container, or in JsoValue's buffer - put the string at an
+  //  address of 1 or 4, undefined on every processor ( the undefined behavior sanitizer found it; a compiler may move
+  //  it with an instruction which faults there ). alignas is C++11's: clang, gcc and MSVC alike. For the default
+  //  reserve of 48 characters the size is unchanged - 48 is a multiple of 8 - only the alignment grows.
+  alignas(t_tyStrBase) _tyChar m_rgtcBuffer[t_kstReserve]{}; // This may contain a null terminated string or it may contain the string object.
                                         // The last byte are the flags which are zero when we are using the buffer, and non-zero (-1) when there is a string lifetime present.
 };
 
