@@ -726,15 +726,13 @@ _SysLogMgr< t_kiInstance >::Log( ESysLogMessageType _eslmt, std::string && _rrSt
     break;
   }
   iPriority |= LOG_USER;
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wformat-security"
-  // First log.
+  // First log. The text is data, given as the argument of "%s": a document's text reaches it ( a '%' in it, given as
+  //  syslog()'s format, read arguments never passed and wrote through one - SysLog.WhatIsLoggedIsNotAFormat ).
 #if defined( __EMSCRIPTEN__ ) // A browser has no system log: syslog() would open a socket to one, and Emscripten aborts.
   (void)iPriority;
 #else
-  syslog( iPriority, _rrStrLog.c_str() );
+  syslog( iPriority, "%s", _rrStrLog.c_str() );
 #endif
-#pragma GCC diagnostic pop
 #else  // WIN32
   if ( m_grfOption & LOG_PERROR )
   {

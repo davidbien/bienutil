@@ -561,4 +561,16 @@ TEST( FdReadRotating, SwitchEndian )
   FileDelete( strPath.c_str() );
 }
 
+// What is logged is data, never a format: the system's log ( syslog() ) is given the finished text as an argument of
+//  "%s". A document's text reaches the log - xmlp quotes names, entities and references in what it refuses - and a '%'
+//  in it, given to syslog() as its format, read arguments which were never passed ( %s ) and wrote through one ( %n ).
+TEST( SysLog, WhatIsLoggedIsNotAFormat )
+{
+  n_SysLog::SetGenerateUniqueJSONLogFile( false );
+  const char * const kpszData = "data [%n%n%n%s%s%s%s%s%s%s%s%x%x%x%x] of a document";
+  n_SysLog::Log( eslmtError, "%s", kpszData );
+  n_SysLog::Log( eslmtWarning, "bienutil's test: %s", kpszData );
+  SUCCEED();
+}
+
 } // namespace ns_bienutiltest
