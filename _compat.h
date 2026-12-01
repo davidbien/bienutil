@@ -41,7 +41,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
-#ifdef __ANDROID__
+#if defined( __ANDROID__ ) && !defined( BIENUTIL_NO_LIBUUID ) // Android with BIENUTIL_NO_LIBUUID: bienutil's own, as Linux's.
 #include <linux/uuid.h>
 typedef guid_t uuid_t;
 #elif ( defined( __linux__ ) || defined( __EMSCRIPTEN__ ) ) && defined( BIENUTIL_NO_LIBUUID )
