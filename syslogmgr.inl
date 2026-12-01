@@ -704,6 +704,21 @@ template < const int t_kiInstance >
 void
 _SysLogMgr< t_kiInstance >::Log( ESysLogMessageType _eslmt, std::string && _rrStrLog, const _SysLogContext * _pslc )
 {
+  if ( s_fWriteSystemLog ) // Else kept out of the system's log by the host ( SetWriteSystemLog() ): the JSON log file, below, as before.
+    _WriteSystemLog( _eslmt, _rrStrLog );
+  // Then log the context to thread logging file.
+  if ( !!_pslc && !!m_pjosThreadLog && m_pjosThreadLog->FOpened() && !!m_pjvlRootThreadLog && !!m_pjvlSysLogArray )
+  {
+    // Create an object for this log message:
+    _tyJsonValueLife jvlSysLogContext( *m_pjvlSysLogArray, ejvtObject );
+    _pslc->ToJSONStream( jvlSysLogContext );
+  }
+}
+
+template < const int t_kiInstance >
+void
+_SysLogMgr< t_kiInstance >::_WriteSystemLog( ESysLogMessageType _eslmt, const std::string & _rstrLog )
+{
 #ifndef WIN32
   int iPriority;
   switch ( _eslmt )
@@ -731,22 +746,14 @@ _SysLogMgr< t_kiInstance >::Log( ESysLogMessageType _eslmt, std::string && _rrSt
 #if defined( __EMSCRIPTEN__ ) // A browser has no system log: syslog() would open a socket to one, and Emscripten aborts.
   (void)iPriority;
 #else
-  syslog( iPriority, "%s", _rrStrLog.c_str() );
+  syslog( iPriority, "%s", _rstrLog.c_str() );
 #endif
 #else  // WIN32
   if ( m_grfOption & LOG_PERROR )
   {
-    fprintf( stderr, "%s\n", _rrStrLog.c_str() );
+    fprintf( stderr, "%s\n", _rstrLog.c_str() );
   }
 #endif // WIN32
-
-  // Then log the context to thread logging file.
-  if ( !!_pslc && !!m_pjosThreadLog && m_pjosThreadLog->FOpened() && !!m_pjvlRootThreadLog && !!m_pjvlSysLogArray )
-  {
-    // Create an object for this log message:
-    _tyJsonValueLife jvlSysLogContext( *m_pjvlSysLogArray, ejvtObject );
-    _pslc->ToJSONStream( jvlSysLogContext );
-  }
 }
 
 template < const int t_kiInstance >

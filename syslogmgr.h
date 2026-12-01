@@ -97,6 +97,14 @@ CloseThreadSysLog() noexcept( true );
 //  call it before InitSysLog() and before anything logs. E.g. a test that logs a great many expected failures may not want the file.
 void
 SetGenerateUniqueJSONLogFile( bool _fGenerate ) noexcept( true );
+// Whether what is logged is written to the system's log - syslog(); on Windows stderr where LOG_PERROR is given - which it
+//  is by default. A host of a library which logs what it refuses ( xmlp, each document not well formed ) may keep it out:
+//  that log is the machine's, not the program's. Process-wide; set it before threads log. The JSON log file is
+//  SetGenerateUniqueJSONLogFile()'s.
+void
+SetWriteSystemLog( bool _fWrite ) noexcept( true );
+bool
+FWriteSystemLog() noexcept( true );
 bool
 FSetInAssertOrVerify( bool _fInAssertOrVerify );
 void
@@ -301,7 +309,10 @@ public:
     }
   }
   void CloseSysLogFile() noexcept( true );
+  void _WriteSystemLog( ESysLogMessageType _eslmt, const std::string & _rstrLog );
   static void SetGenerateUniqueJSONLogFile( bool _fGenerate ) noexcept( true ) { s_fGenerateUniqueJSONLogFile = _fGenerate; }
+  static void SetWriteSystemLog( bool _fWrite ) noexcept( true ) { s_fWriteSystemLog = _fWrite; }
+  static bool FWriteSystemLog() noexcept( true ) { return s_fWriteSystemLog; }
   static void StaticLog( ESysLogMessageType _eslmt, std::string && _rrStrLog, const _SysLogContext * _pslc )
   {
     // So the caller has given us some stuff to log and even gave us a string that we get to own.
@@ -366,6 +377,7 @@ protected:
   inline static std::string s_strLogDir;
   inline static int s_grfOption = 0;
   inline static int s_grfFacility = 0;
+  inline static bool s_fWriteSystemLog = true; // Whether Log() writes to the system's log - SetWriteSystemLog().
 };
 
 template < const int t_kiInstance > _SysLogMgr< t_kiInstance > * _SysLogMgr< t_kiInstance >::s_pslmOverlord = nullptr;
@@ -401,6 +413,16 @@ inline void
 SetGenerateUniqueJSONLogFile( bool _fGenerate ) noexcept( true )
 {
   SysLogMgr::SetGenerateUniqueJSONLogFile( _fGenerate );
+}
+inline void
+SetWriteSystemLog( bool _fWrite ) noexcept( true )
+{
+  SysLogMgr::SetWriteSystemLog( _fWrite );
+}
+inline bool
+FWriteSystemLog() noexcept( true )
+{
+  return SysLogMgr::FWriteSystemLog();
 }
 inline bool
 FSetInAssertOrVerify( bool _fInAssertOrVerify )

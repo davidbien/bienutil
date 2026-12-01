@@ -573,4 +573,37 @@ TEST( SysLog, WhatIsLoggedIsNotAFormat )
   SUCCEED();
 }
 
+// A host may keep what is logged out of the system's log ( SetWriteSystemLog( false ) ): a library logs each document it
+//  refuses, and inside a customer's server that is a line of the machine's log for each - their volume, and a document's
+//  text with it. Seen on stderr through LOG_PERROR, which has syslog() write there as well ( on Windows the system's log
+//  is stderr alone ). In a thread of its own, whose log manager is made with LOG_PERROR.
+TEST( SysLog, WhatIsKeptOutOfTheSystemLog )
+{
+#if defined( __EMSCRIPTEN__ )
+  GTEST_SKIP() << "A browser has no system log.";
+#endif
+  n_SysLog::SetGenerateUniqueJSONLogFile( false );
+  std::string strWritten, strKeptOut;
+  bool fWritesAfter = false;
+  std::thread( [ & ]()
+  {
+    n_SysLog::InitSysLog( "bienutiltest", LOG_PERROR, LOG_USER, static_cast< const n_SysLog::vtyJsoValueSysLog * >( nullptr ), false );
+    testing::internal::CaptureStderr();
+    n_SysLog::Log( eslmtWarning, "bienutil's test: written [%d]", 1 );
+    strWritten = testing::internal::GetCapturedStderr();
+    n_SysLog::SetWriteSystemLog( false );
+    testing::internal::CaptureStderr();
+    n_SysLog::Log( eslmtError, "bienutil's test: kept out [%d]", 2 );
+    strKeptOut = testing::internal::GetCapturedStderr();
+    n_SysLog::SetWriteSystemLog( true );
+    fWritesAfter = n_SysLog::FWriteSystemLog();
+  } ).join();
+#if !defined( WIN32 ) && !defined( __EMSCRIPTEN__ )
+  closelog(); // LOG_PERROR is the process's: what logs after logs as before.
+#endif
+  EXPECT_NE( std::string::npos, strWritten.find( "written [1]" ) ) << strWritten;
+  EXPECT_EQ( std::string(), strKeptOut );
+  EXPECT_TRUE( fWritesAfter );
+}
+
 } // namespace ns_bienutiltest
