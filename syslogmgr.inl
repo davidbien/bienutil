@@ -729,7 +729,11 @@ _SysLogMgr< t_kiInstance >::Log( ESysLogMessageType _eslmt, std::string && _rrSt
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-security"
   // First log.
+#if defined( __EMSCRIPTEN__ ) // A browser has no system log: syslog() would open a socket to one, and Emscripten aborts.
+  (void)iPriority;
+#else
   syslog( iPriority, _rrStrLog.c_str() );
+#endif
 #pragma GCC diagnostic pop
 #else  // WIN32
   if ( m_grfOption & LOG_PERROR )

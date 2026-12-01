@@ -264,7 +264,7 @@ public:
   static void InitSysLog( const char * _pszProgramName, int _grfOption, int _grfFacility, const n_SysLog::vtyJsoValueSysLog * _pjvThreadSpecificJson,
                           bool _fIsMainThread, const char * _pszLogDir )
   {
-#ifndef WIN32 // For windows we just don't do anything at all.
+#if !defined( WIN32 ) && !defined( __EMSCRIPTEN__ ) // For windows we just don't do anything at all; nor in a browser, which has no system log.
     openlog( _pszProgramName, _grfOption, _grfFacility );
 #endif //! WIN32
     if ( _fIsMainThread )
