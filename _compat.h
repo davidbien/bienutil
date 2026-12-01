@@ -14,8 +14,11 @@
 #include <Rpc.h>
 #endif
 #include <assert.h>
+#if defined( __EMSCRIPTEN__ )
+#include <pthread.h> // ThreadGetId().
+#endif
 
-#if !defined( WIN32 ) && !defined( __APPLE__ ) && !defined( __linux__ )
+#if !defined( WIN32 ) && !defined( __APPLE__ ) && !defined( __linux__ ) && !defined( __EMSCRIPTEN__ )
 #error We dont have any compatibility platforms we are familiar with.
 #endif
 
@@ -41,7 +44,7 @@
 #ifdef __ANDROID__
 #include <linux/uuid.h>
 typedef guid_t uuid_t;
-#elif defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID )
+#elif ( defined( __linux__ ) || defined( __EMSCRIPTEN__ ) ) && defined( BIENUTIL_NO_LIBUUID )
 // No libuuid ( bienutil.cmake, BIENUTIL_NO_LIBUUID ): its type as it is, made and written by _compat.inl.
 #include <sys/random.h>
 #include <time.h>
@@ -107,12 +110,12 @@ __BIENUTIL_BEGIN_NAMESPACE
 // Thead stuff:
 #ifdef WIN32
 #define THREAD_DECL __declspec( thread )
-#elif defined( __linux__ ) || defined( __APPLE__ )
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ ) || defined( __APPLE__ )
 #define THREAD_DECL __thread
 #endif
 
 // This is for cases where I special cased code building on the Mac - need to review.
-#if defined( WIN32 ) || defined( __linux__ )
+#if defined( WIN32 ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
 #define THREAD_LOCAL_DECL_APPLE thread_local
 #elif defined( __APPLE__ )
 // This may have changed but when it was working on the Mac this is what I used.
@@ -121,7 +124,7 @@ __BIENUTIL_BEGIN_NAMESPACE
 
 #ifdef WIN32
 typedef DWORD vtyProcThreadId;
-#elif defined( __linux__ )
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ )
 typedef pid_t vtyProcThreadId;
 #elif defined( __APPLE__ )
 typedef __uint64_t vtyProcThreadId;
@@ -132,6 +135,9 @@ ThreadGetId( vtyProcThreadId & _rtid ) noexcept
 {
 #ifdef WIN32
   _rtid = GetCurrentThreadId();
+#elif defined( __EMSCRIPTEN__ ) // No gettid(): the thread's pthread_t, a pointer of 32 bits.
+  static_assert( sizeof( pthread_t ) <= sizeof( vtyProcThreadId ) );
+  _rtid = vtyProcThreadId( reinterpret_cast< uintptr_t >( pthread_self() ) );
 #elif defined( __linux__ )
   _rtid = syscall( SYS_gettid );
 #elif defined( __APPLE__ )
@@ -146,6 +152,8 @@ FIsDebuggerPresent() noexcept
 {
 #ifdef WIN32
   return !!IsDebuggerPresent();
+#elif defined( __EMSCRIPTEN__ ) // No process to trace.
+  return false;
 #elif defined( __linux__ )
   // The process is being traced when the TracerPid in /proc/self/status is non-zero.
   FILE * pf = fopen( "/proc/self/status", "r" );
@@ -178,7 +186,7 @@ FIsDebuggerPresent() noexcept
 // Error number stuff:
 #ifdef WIN32
 typedef DWORD vtyErrNo;
-#elif defined( __linux__ ) || defined( __APPLE__ )
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ ) || defined( __APPLE__ )
 typedef int vtyErrNo;
 #endif
 
@@ -187,7 +195,7 @@ static const vtyErrNo vkerrNullErrNo = 0; // This is standard for unix variation
 static const vtyErrNo vkerrInvalidArgument = ERROR_INVALID_PARAMETER;
 static const vtyErrNo vkerrOverflow = ERROR_ARITHMETIC_OVERFLOW;
 static const vtyErrNo vkerrOOM = ERROR_NOT_ENOUGH_MEMORY;
-#elif defined( __linux__ ) || defined( __APPLE__ )
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ ) || defined( __APPLE__ )
 static const vtyErrNo vkerrInvalidArgument = EINVAL;
 static const vtyErrNo vkerrOverflow = EOVERFLOW;
 static const vtyErrNo vkerrOOM = ENOMEM;
@@ -200,7 +208,7 @@ static const vtyErrNo vkerrOOM = ENOMEM;
 inline void
 PrepareErrNo() noexcept
 {
-#if defined( __linux__ ) || defined( __APPLE__ )
+#if defined( __linux__ ) || defined( __EMSCRIPTEN__ ) || defined( __APPLE__ )
   errno = vkerrNullErrNo;
 #endif // Nothing to do under Windows.
 }
@@ -209,7 +217,7 @@ GetLastErrNo() noexcept
 {
 #ifdef WIN32
   return ::GetLastError();
-#elif defined( __linux__ ) || defined( __APPLE__ )
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ ) || defined( __APPLE__ )
   return errno;
 #endif
 }
@@ -218,7 +226,7 @@ SetLastErrNo( vtyErrNo _errno ) noexcept
 {
 #ifdef WIN32
   ::SetLastError( _errno );
-#elif defined( __linux__ ) || defined( __APPLE__ )
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ ) || defined( __APPLE__ )
   errno = _errno;
 #endif
 }
@@ -227,7 +235,7 @@ SetGenericFileError() noexcept
 {
 #ifdef WIN32
   ::SetLastError( ERROR_INVALID_HANDLE );
-#elif defined( __linux__ ) || defined( __APPLE__ )
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ ) || defined( __APPLE__ )
   errno = EBADF;
 #endif
 }
@@ -237,7 +245,7 @@ GetErrorString( vtyErrNo _errno, char * _rgchBuffer, size_t _stLen ) noexcept;
 #ifdef WIN32
 typedef HANDLE vtyFileHandle;
 static const vtyFileHandle vkhInvalidFileHandle = INVALID_HANDLE_VALUE;
-#elif defined( __linux__ ) || defined( __APPLE__ )
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ ) || defined( __APPLE__ )
 typedef int vtyFileHandle; // file descriptor.
 static const vtyFileHandle vkhInvalidFileHandle = -1;
 #endif
@@ -314,7 +322,7 @@ FileGetStdInHandle() noexcept
 {
 #ifdef WIN32
   return GetStdHandle( STD_INPUT_HANDLE );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return STDIN_FILENO;
 #endif
 }
@@ -323,7 +331,7 @@ FileGetStdOutHandle() noexcept
 {
 #ifdef WIN32
   return GetStdHandle( STD_OUTPUT_HANDLE );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return STDOUT_FILENO;
 #endif
 }
@@ -334,7 +342,7 @@ FileClose( vtyFileHandle & _rhFile ) noexcept
 {
 #ifdef WIN32
   int iResult = ::CloseHandle( _rhFile ) ? 0 : -1;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   int iResult = ::close( _rhFile );
 #endif
   _rhFile = vkhInvalidFileHandle;
@@ -346,7 +354,7 @@ OpenReadOnlyFile( const char * _pszFileName ) noexcept
 {
 #ifdef WIN32
   vtyFileHandle hFile = ::CreateFile( _pszFileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   vtyFileHandle hFile = open( _pszFileName, O_RDONLY );
 #endif
   return hFile;
@@ -360,7 +368,7 @@ CreateWriteOnlyFile( const char * _pszFileName, FileSharing _fs = FileSharing::N
                   ( FileSharing::ShareWrite == ( FileSharing::ShareWrite & _fs ) ? FILE_SHARE_WRITE : 0 );
   DWORD dwAccess = GENERIC_WRITE;
   vtyFileHandle hFile = ::CreateFile( _pszFileName, dwAccess, dwShare, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   // REVIEW:<dbien>: By default it looks like Linux files are shared for read at least. Need to decide if we need to change this and honor the _fs flags.
   vtyFileHandle hFile = open( _pszFileName, O_WRONLY | O_CREAT | O_TRUNC, 0666 );
 #endif
@@ -372,7 +380,7 @@ CreateReadWriteFile( const char * _pszFileName ) noexcept
 {
 #ifdef WIN32
   vtyFileHandle hFile = ::CreateFile( _pszFileName, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   vtyFileHandle hFile = open( _pszFileName, O_RDWR | O_CREAT | O_TRUNC, 0666 );
 #endif
   return hFile;
@@ -446,7 +454,7 @@ public:
 
 protected:
   void * m_pv{ vkpvNullMapping };
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   MappedMemoryHandle( void * _pv, size_t _st ) noexcept
     : m_prpv( _pv, _st )
   {
@@ -510,7 +518,7 @@ MapReadOnlyHandle( vtyFileHandle _hFile, uint64_t * _pu64SizeMapping = nullptr, 
   if ( !pvFile )
     return vtyMappedMemoryHandle();
   return vtyMappedMemoryHandle( pvFile );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   // We must specify a size to mmap under linux:
   struct stat bufStat;
   static_assert( sizeof( bufStat.st_size ) == sizeof( *_pu64SizeMapping ) );
@@ -576,7 +584,7 @@ MapReadWriteHandle( vtyFileHandle _hFile, uint64_t * _pu64SizeMapping = 0, uint6
   if ( !pvFile )
     return vtyMappedMemoryHandle();
   return vtyMappedMemoryHandle( pvFile );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   // We must specify a size to mmap under linux:
   struct stat bufStat;
   static_assert( sizeof( bufStat.st_size ) == sizeof( *_pu64SizeMapping ) );
@@ -623,7 +631,7 @@ MapReadOnlyFilename( const char * _pszFileName, uint64_t * _pu64SizeMapping = 0 
   vtyMappedMemoryHandle hmm = MapReadOnlyHandle( hFile, _pu64SizeMapping );
   ::CloseHandle( hFile );
   return hmm;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   int fd = ::open( _pszFileName, O_RDONLY );
   if ( -1 == fd )
     return vtyMappedMemoryHandle();
@@ -638,7 +646,7 @@ FIsConsoleFileHandle( vtyFileHandle _hFile ) noexcept
 {
 #ifdef WIN32
   return FILE_TYPE_CHAR == GetFileType( _hFile );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return !!isatty( _hFile );
 #endif
 }
@@ -646,7 +654,7 @@ FIsConsoleFileHandle( vtyFileHandle _hFile ) noexcept
 // File attributes and related methods:
 #ifdef WIN32
 typedef WIN32_FILE_ATTRIBUTE_DATA vtyFileAttr;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
 typedef struct stat vtyFileAttr;
 #endif
 
@@ -655,7 +663,7 @@ GetFileAttrs( const char * _pszFileName, vtyFileAttr & _rfa ) noexcept
 {
 #ifdef WIN32
   return GetFileAttributesEx( _pszFileName, GetFileExInfoStandard, &_rfa ) ? 0 : -1;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   PrepareErrNo();
   return ::stat( _pszFileName, &_rfa );
 #endif
@@ -666,7 +674,7 @@ FIsDirectory_FileAttrs( vtyFileAttr const & _rfa ) noexcept
 #ifdef WIN32
   // May need to modify this:
   return !!( FILE_ATTRIBUTE_DIRECTORY & _rfa.dwFileAttributes );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return !!S_ISDIR( _rfa.st_mode );
 #endif
 }
@@ -685,7 +693,7 @@ FIsFile_FileAttrs( vtyFileAttr const & _rfa ) noexcept
 #ifdef WIN32
   // May need to modify this - it's not really clear what you would check for here...
   return !( FILE_ATTRIBUTE_DIRECTORY & _rfa.dwFileAttributes );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return !!S_ISREG( _rfa.st_mode );
 #endif
 }
@@ -712,7 +720,7 @@ FileTouch( const char * _pszFileName ) noexcept
 // Handle attributes and related methods:
 #ifdef WIN32
 typedef BY_HANDLE_FILE_INFORMATION vtyHandleAttr;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
 typedef struct stat vtyHandleAttr;
 #endif
 
@@ -721,7 +729,7 @@ GetHandleAttrs( vtyFileHandle _hFile, vtyHandleAttr & _rha ) noexcept
 {
 #ifdef WIN32
   return GetFileInformationByHandle( _hFile, &_rha ) ? 0 : -1;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   PrepareErrNo();
   return ::fstat( _hFile, &_rha );
 #endif
@@ -731,7 +739,7 @@ GetSize_HandleAttr( vtyHandleAttr const & _rha ) noexcept
 {
 #ifdef WIN32
   return ( uint64_t( _rha.nFileSizeHigh ) << 32ull ) + uint64_t( _rha.nFileSizeLow );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return _rha.st_size;
 #endif
 }
@@ -741,7 +749,7 @@ FIsRegularFile_HandleAttr( vtyHandleAttr const & _rha ) noexcept
 #ifdef WIN32
   // May need to modify this:
   return !( ( FILE_ATTRIBUTE_DEVICE | FILE_ATTRIBUTE_DIRECTORY ) & _rha.dwFileAttributes );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return !!S_ISREG( _rha.st_mode );
 #endif
 }
@@ -764,7 +772,7 @@ typedef DWORD vtySeekWhence;
 static const vtySeekWhence vkSeekBegin = FILE_BEGIN;
 static const vtySeekWhence vkSeekCur = FILE_CURRENT;
 static const vtySeekWhence vkSeekEnd = FILE_END;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
 typedef int vtySeekWhence;
 static const vtySeekWhence vkSeekBegin = SEEK_SET;
 static const vtySeekWhence vkSeekCur = SEEK_CUR;
@@ -802,7 +810,7 @@ FileSetSize( vtyFileHandle _hFile, uint64_t _u64Size ) noexcept
   if ( !SetFilePointerEx( _hFile, li, NULL, FILE_BEGIN ) )
     return -1;
   return SetEndOfFile( _hFile ) ? 0 : -1;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   struct stat bufStat;
   static_assert( sizeof( _u64Size ) == sizeof( bufStat.st_size ) );
   int iResult = ::fstat( _hFile, &bufStat );
@@ -838,7 +846,7 @@ FileDelete( const char * _pszFileName ) noexcept
     return 0;
 #ifdef WIN32
   return DeleteFile( _pszFileName ) ? 0 : -1;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return unlink( _pszFileName );
 #endif
 }
@@ -918,7 +926,7 @@ SwitchEndian( t_TyT * _ptBeg, size_t _stLen ) noexcept
 // I only added accessors below for things I need now of course.
 #ifdef WIN32
 typedef WIN32_FIND_DATAA vtyDirectoryEntry;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
 typedef struct dirent vtyDirectoryEntry;
 #endif
 
@@ -927,7 +935,7 @@ PszGetName_DirectoryEntry( vtyDirectoryEntry const & _rde ) noexcept
 {
 #ifdef WIN32
   return _rde.cFileName;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return _rde.d_name;
 #endif
 }
@@ -936,7 +944,7 @@ FIsDir_DirectoryEntry( vtyDirectoryEntry const & _rde ) noexcept
 {
 #ifdef WIN32
   return !!( FILE_ATTRIBUTE_DIRECTORY & _rde.dwFileAttributes );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   return !!( DT_DIR & _rde.d_type );
 #endif
 }
@@ -947,7 +955,7 @@ LocalTimeFromTime( const time_t * _ptt, struct tm * _ptmDest ) noexcept;
 
 #ifdef WIN32
 typedef UUID vtyUUID;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
 typedef uuid_t vtyUUID;
 #endif
 

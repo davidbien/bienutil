@@ -32,8 +32,10 @@
 #include <libproc.h>
 #endif
 #include <mach-o/dyld.h>
-#elif __linux__
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ )
+#if !defined( __EMSCRIPTEN__ ) // No auxiliary vector there.
 #include <sys/auxv.h>
+#endif
 #include <sys/stat.h>
 #else
 #endif
@@ -573,8 +575,12 @@ GetCurrentExecutablePath(std::string &_rstrPath)
     else
       _rstrPath = cpMallocedPath;
   }
-#elif __linux__
+#elif defined( __linux__ ) || defined( __EMSCRIPTEN__ )
+#if defined( __EMSCRIPTEN__ ) // No auxiliary vector: /proc/self/exe, else nothing.
+  char *cpPath = nullptr;
+#else
   char *cpPath = (char *)getauxval(AT_EXECFN);
+#endif
   if (!!cpPath)
     _rstrPath = cpPath;
   else
@@ -1231,7 +1237,7 @@ inline std::string StrPercentDecode( const char * _psz )
 
 __BIENUTIL_END_NAMESPACE
 
-#if defined( __linux__ ) && !defined( __cpp_lib_three_way_comparison )
+#if ( defined( __linux__ ) || defined( __EMSCRIPTEN__ ) ) && !defined( __cpp_lib_three_way_comparison )
 // Support for this is spotty and ever-changing but growing...
 // ( libstdc++ defines it when it defines __cpp_lib_three_way_comparison - then ours would be ambiguous with it. )
 namespace std

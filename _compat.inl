@@ -25,7 +25,7 @@ GetErrorString( vtyErrNo _errno, char * _rgchBuffer, size_t _stLen ) noexcept
   Assert( dwLen < _stLen );
   _rgchBuffer[ _stLen - 1 ] = 0;
   return !dwLen ? -1 : 0;
-#elif defined( __APPLE__ )
+#elif defined( __APPLE__ ) || defined( __EMSCRIPTEN__ ) // Emscripten's C library ( musl ) has POSIX's strerror_r().
   return ::strerror_r( _errno, _rgchBuffer, _stLen );
 #elif defined( __linux__ )
   char * pszError = ::strerror_r( _errno, _rgchBuffer, _stLen );
@@ -48,7 +48,7 @@ UnmapHandle( vtyMappedMemoryHandle const & _rhmm ) noexcept
     BOOL f = UnmapViewOfFile( _rhmm.Pv() );
     Assert( f );
     return f ? 0 : -1;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
     int iUnmap = ::munmap( _rhmm.Pv(), _rhmm.length() );
     Assert( !iUnmap );
     return iUnmap;
@@ -62,7 +62,7 @@ FileSeek( vtyFileHandle _hFile, vtySeekOffset _off, vtySeekWhence _whence, vtySe
 {
 #ifdef WIN32
   return SetFilePointerEx( _hFile, *( (LARGE_INTEGER *)&_off ), (PLARGE_INTEGER)_poffResult, _whence ) ? 0 : -1;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   PrepareErrNo();
 #if INTPTR_MAX == INT32_MAX
   vtySeekOffset off = lseek64( _hFile, _off, _whence );
@@ -129,7 +129,7 @@ FileRead( vtyFileHandle _hFile, void * _pvBuffer, uint64_t _u64NBytesToRead, uin
     *_pu64NBytesRead = u64BytesRead;
   return 0;
 #endif // INTPTR_MAX != INT32_MAX
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   PrepareErrNo();
   // According to the online documentation "On Linux, read() (and similar system calls) will transfer at most
   //  0x7ffff000 (2,147,479,552) bytes, returning the number of bytes actually transferred.  (This is true on
@@ -209,7 +209,7 @@ FileWrite( vtyFileHandle _hFile, const void * _pvBuffer, uint64_t _u64NBytesToWr
     *_pu64NBytesWritten = u64BytesWritten;
   return 0;
 #endif // INTPTR_MAX != INT32_MAX
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   PrepareErrNo();
   // According to the online documentation "On Linux, write() (and similar system calls) will transfer at most
   //  0x7ffff000 (2,147,479,552) bytes, returning the number of bytes actually transferred.  (This is true on
@@ -339,7 +339,7 @@ LocalTimeFromTime( const time_t * _ptt, struct tm * _ptmDest ) noexcept
 #ifdef WIN32
   errno_t e = localtime_s( _ptmDest, _ptt );
   return !e ? 0 : -1;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   struct tm * ptm = localtime_r( _ptt, _ptmDest );
   return !ptm ? -1 : 0;
 #endif
@@ -352,14 +352,18 @@ UUIDCreate( vtyUUID & _ruuid ) noexcept
   (void)UuidCreate( &_ruuid ); // Not much to do on failure...
 #elif defined( __ANDROID__ )
   memset( &_ruuid, 0, sizeof( _ruuid ) ); // We need to get this working for Android eventually.
-#elif defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID )
+#elif ( defined( __linux__ ) || defined( __EMSCRIPTEN__ ) ) && defined( BIENUTIL_NO_LIBUUID )
   // A random UUID, RFC 9562's version 4: 122 bits of the kernel's random source - getrandom(), glibc's since 2.25 -
   //  the version in the high nibble of byte 6 and the variant ( 10 ) in the high bits of byte 8, as libuuid's
   //  uuid_generate() makes one where it has a random source.
   size_t nGot = 0;
   while ( nGot < sizeof( _ruuid ) )
   {
+#if defined( __EMSCRIPTEN__ ) // No getrandom(): getentropy(), at most 256 bytes a call - the host's random source.
+    const ssize_t n = !getentropy( _ruuid + nGot, sizeof( _ruuid ) - nGot ) ? ssize_t( sizeof( _ruuid ) - nGot ) : -1;
+#else
     const ssize_t n = getrandom( _ruuid + nGot, sizeof( _ruuid ) - nGot, 0 );
+#endif
     if ( n > 0 )
       nGot += size_t( n );
     else if ( ( n < 0 ) && ( EINTR != errno ) )
@@ -396,7 +400,7 @@ UUIDCreate( vtyUUID & _ruuid ) noexcept
   }
   _ruuid[ 6 ] = (unsigned char)( ( _ruuid[ 6 ] & 0x0F ) | 0x40 );
   _ruuid[ 8 ] = (unsigned char)( ( _ruuid[ 8 ] & 0x3F ) | 0x80 );
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   uuid_generate( _ruuid );
 #endif
 }
@@ -426,14 +430,14 @@ UUIDToString( const vtyUUID & _ruuid, char * _rgcBuffer, const size_t _knBuf ) n
   memcpy( _rgcBuffer, rgcNullGuid, ( std::min )( sizeof( rgcNullGuid ), _knBuf ) );
   _rgcBuffer[ _knBuf - 1 ] = 0;
   return 0;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   if ( _knBuf < vkstUUIDNCharsWithNull )
   {
     errno = EINVAL;
     return -1;
   }
   uuid_string_t ustOut;
-#if defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID )
+#if ( defined( __linux__ ) || defined( __EMSCRIPTEN__ ) ) && defined( BIENUTIL_NO_LIBUUID )
   // As uuid_unparse_lower(): 8-4-4-4-12 hexadecimal digits, lower case.
   static const char s_rgcHex[] = "0123456789abcdef";
   char * pc = ustOut;
@@ -480,7 +484,7 @@ UUIDFromString( const char * _rgcBuffer, vtyUUID & _ruuid ) noexcept
   // TODO: Get a uuid.lib for ANDROID.
   memset( &_ruuid, 0, sizeof _ruuid );
   return 0;
-#elif defined( __APPLE__ ) || defined( __linux__ )
+#elif defined( __APPLE__ ) || defined( __linux__ ) || defined( __EMSCRIPTEN__ )
   if ( nLenBuf < vkstUUIDNChars )
   {
     errno = EINVAL;
@@ -490,7 +494,7 @@ UUIDFromString( const char * _rgcBuffer, vtyUUID & _ruuid ) noexcept
   vtyUUIDString uusBuf;
   memcpy( uusBuf, _rgcBuffer, vkstUUIDNChars );
   uusBuf[ vkstUUIDNChars ] = 0;
-#if defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID )
+#if ( defined( __linux__ ) || defined( __EMSCRIPTEN__ ) ) && defined( BIENUTIL_NO_LIBUUID )
   // As uuid_parse(): 8-4-4-4-12 hexadecimal digits of either case, the hyphens where they are, nothing else.
   int iParseUuid = 0;
   {

@@ -31,7 +31,7 @@
 #ifndef WIN32
 #include <syslog.h>
 #include <sys/syscall.h>
-#if !defined( __ANDROID__ ) && !( defined( __linux__ ) && defined( BIENUTIL_NO_LIBUUID ) ) // Else _compat.h's uuid_t.
+#if !defined( __ANDROID__ ) && !( ( defined( __linux__ ) || defined( __EMSCRIPTEN__ ) ) && defined( BIENUTIL_NO_LIBUUID ) ) // Else _compat.h's uuid_t.
 #include <uuid/uuid.h>
 #endif //!__ANDROID__
 #endif //! WIN32
