@@ -30,7 +30,7 @@ struct adl_serializer<std::chrono::system_clock::time_point> {
     static void from_json(const json& j, std::chrono::system_clock::time_point& tp) {
         std::string iso8601 = j.get<std::string>();
         std::tm tm = {};
-        int milliseconds;
+        int milliseconds = 0;
         sscanf(iso8601.c_str(), "%d-%d-%dT%d:%d:%d.%dZ",
                &tm.tm_year, &tm.tm_mon, &tm.tm_mday,
                &tm.tm_hour, &tm.tm_min, &tm.tm_sec,
