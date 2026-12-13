@@ -212,12 +212,21 @@ struct ExceptionUsage
 {
   typedef t_tyException _TyException;
 
+  // A file's or function's name is put into the format: a '%' in it ( operator%, operator%= ) is doubled, or vsnprintf() reads arguments which are not there.
+  static std::string _StrNoFormat( const char * _psz )
+  {
+    std::string str( _psz ? _psz : "" );
+    for ( size_t pos = str.find( '%' ); pos != std::string::npos; pos = str.find( '%', pos + 2 ) )
+      str.insert( pos, 1, '%' );
+    return str;
+  }
+
   [[noreturn]] static void ThrowFileLine( const char * _pcFile, int _nLine, const char * _pcFmt, ... )
   {
     // We add _psFile:[_nLine]: to the start of the format string.
     const int knBuf = NAMEDEXC_BUFSIZE;
     char rgcBuf[knBuf+1];
-    (void)snprintf( rgcBuf, knBuf, "[%s:%d]: %s", _pcFile, _nLine, _pcFmt );
+    (void)snprintf( rgcBuf, knBuf, "[%s:%d]: %s", _StrNoFormat( _pcFile ).c_str(), _nLine, _pcFmt );
     rgcBuf[knBuf] = 0;
 
     va_list ap;
@@ -231,7 +240,7 @@ struct ExceptionUsage
     // We add _psFile:[_nLine]: to the start of the format string.
     const int knBuf = NAMEDEXC_BUFSIZE;
     char rgcBuf[knBuf+1];
-    (void)snprintf( rgcBuf, knBuf, "[%s:%d],%s: %s", _pcFile, _nLine, _pcFunc, _pcFmt );
+    (void)snprintf( rgcBuf, knBuf, "[%s:%d],%s: %s", _StrNoFormat( _pcFile ).c_str(), _nLine, _StrNoFormat( _pcFunc ).c_str(), _pcFmt );
     rgcBuf[knBuf] = 0;
 
     va_list ap;
@@ -245,7 +254,7 @@ struct ExceptionUsage
     // We add _psFile:[_nLine]: to the start of the format string.
     const int knBuf = NAMEDEXC_BUFSIZE;
     char rgcBuf[knBuf+1];
-    (void)snprintf( rgcBuf, knBuf, "[%s:%d]: %s", _pcFile, _nLine, _pcFmt );
+    (void)snprintf( rgcBuf, knBuf, "[%s:%d]: %s", _StrNoFormat( _pcFile ).c_str(), _nLine, _pcFmt );
     rgcBuf[knBuf] = 0;
 
     va_list ap;
@@ -259,7 +268,7 @@ struct ExceptionUsage
     // We add _psFile:[_nLine]: to the start of the format string.
     const int knBuf = NAMEDEXC_BUFSIZE;
     char rgcBuf[knBuf+1];
-    (void)snprintf( rgcBuf, knBuf, "[%s:%d],%s: %s", _pcFile, _nLine,  _pcFunc, _pcFmt );
+    (void)snprintf( rgcBuf, knBuf, "[%s:%d],%s: %s", _StrNoFormat( _pcFile ).c_str(), _nLine, _StrNoFormat( _pcFunc ).c_str(), _pcFmt );
     rgcBuf[knBuf] = 0;
 
     va_list ap;

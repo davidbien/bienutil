@@ -847,7 +847,7 @@ AssertVerify_LogMessage( EAbortBreakIgnore _eabi, bool _fAssert, const char * _s
       jvLog( "nLine" ).SetValue( _nLine );
       jvLog( "fAssert" ).SetBoolValue( _fAssert );
 
-      n_SysLog::Log( eslmtError, jvLog, strFmt.c_str() );
+      n_SysLog::Log( eslmtError, jvLog, "%s", strFmt.c_str() ); // strFmt is already formatted: it holds the message's text, which may have a '%' in it.
       if ( eabiAbort == _eabi )
       {
         n_SysLog::CloseThreadSysLog(); // flush and close syslog for this thread only before we abort.
@@ -884,7 +884,7 @@ AssertVerify_LogMessage( EAbortBreakIgnore _eabi, bool _fAssert, const char * _s
     }
     (void)n_SysLog::FSetInAssertOrVerify( false );
     if ( ( eabiThrowException == _eabi ) || ( eabiBreakIfDebuggerThrowException == _eabi ) )
-      THROWVERIFYFAILEDEXCEPTION( strFmt.c_str() );
+      THROWVERIFYFAILEDEXCEPTION( "%s", strFmt.c_str() );
   }
 }
 

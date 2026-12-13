@@ -573,6 +573,25 @@ TEST( SysLog, WhatIsLoggedIsNotAFormat )
   SUCCEED();
 }
 
+// A failed check's message is data too: AssertVerify_LogMessage() formats it once into its line, and that line was then
+//  given to the log and to the exception as their format - a '%' of the message ( a document's prefix, quoted by xmlp's
+//  VerifyThrowSz() ) read arguments which were never passed. invalid's bindings reading, F13-B-2 ( 13 Dec 2026 ).
+TEST( SysLog, AFailedChecksMessageIsNotAFormat )
+{
+  n_SysLog::SetGenerateUniqueJSONLogFile( false );
+  const char * const kpszData = "data [%n%n%n%s%s%s%s%s%s%s%s%x%x%x%x] of a document";
+  std::string strWhat;
+  try
+  {
+    VerifyThrowSz( false, "bienutil's test: %s", kpszData );
+  }
+  catch ( std::exception const & rexc )
+  {
+    strWhat = rexc.what();
+  }
+  EXPECT_NE( strWhat.find( kpszData ), std::string::npos ) << strWhat;
+}
+
 // A host may keep what is logged out of the system's log ( SetWriteSystemLog( false ) ): a library logs each document it
 //  refuses, and inside a customer's server that is a line of the machine's log for each - their volume, and a document's
 //  text with it. Seen on stderr through LOG_PERROR, which has syslog() write there as well ( on Windows the system's log
