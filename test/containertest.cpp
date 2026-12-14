@@ -15,6 +15,7 @@
 #include "_simpbv.h"
 #include "_logarray.h"
 #include "upslist.h"
+#include <bit>
 #include <random>
 #include <vector>
 #include <thread>
@@ -487,6 +488,45 @@ TEST( LogArray, BlocksAsDocumented )
   _simple_bitvec< uint64_t > bvWrongSize( 29 );
   bvWrongSize.setbit( 0 );
   EXPECT_THROW( laSized.RemoveBvElements( bvWrongSize ), std::exception );
+}
+
+// The pointers to the blocks grow by doubling past the first four, so that adding an element is amortised constant: they
+//  grew by four, each time copied whole - quadratic past the blocks' largest size; four million elements of xmlp's
+//  LogArray< ..., 2, 3 > took 77 s to copy ( invalid's XL-4, 13 Dec 2026 ). And half a million blocks kept whole as
+//  they are copied, shrunk and grown again.
+TEST( LogArray, BlockPointersDouble )
+{
+  typedef LogArray< int, 0, 1 > _TyArray; // Blocks of 1, then of 2.
+  for ( size_t n = 1; n <= 4; ++n )
+    EXPECT_EQ( _TyArray::_NBlockPtrsFor( n ), 4u ) << n;
+  for ( size_t n = 5; n < 100000; n += 1 + n / 7 )
+  {
+    const size_t nPtrs = _TyArray::_NBlockPtrsFor( n );
+    EXPECT_GE( nPtrs, n ) << n;
+    EXPECT_LT( nPtrs, 2 * n ) << n;
+    EXPECT_EQ( nPtrs & ( nPtrs - 1 ), 0u ) << n;
+  }
+  _TyArray la;
+  // With assertions every operation checks every block ( AssertValid() ): fewer, still past many doublings.
+  const int knElements = ASSERTSENABLED ? 20000 : 1000000;
+  const int knGrown = ASSERTSENABLED ? 7000 : 70000;
+  for ( int n = 0; n < knElements; ++n )
+    la.emplaceAtEnd( n );
+  _TyArray laCopy( la );
+  ASSERT_EQ( laCopy.NElements(), size_t( knElements ) );
+  int64_t nSum = 0;
+  laCopy.ApplyContiguous( 0, laCopy.NElements(), [ & ]( const int * _pBegin, const int * _pEnd ) { for ( ; _pBegin != _pEnd; ++_pBegin ) nSum += *_pBegin; } );
+  EXPECT_EQ( nSum, int64_t( knElements ) * ( knElements - 1 ) / 2 );
+  for ( size_t nTo : { size_t( knElements ) * 6 / 10 + 1, std::bit_floor( size_t( knElements ) * 6 / 10 ), size_t( 4097 ), size_t( 5 ), size_t( 3 ), size_t( 1 ) } )
+  {
+    laCopy.SetSizeSmaller( nTo );
+    ASSERT_EQ( laCopy.NElements(), nTo );
+    EXPECT_EQ( laCopy.ElGet( nTo - 1 ), int( nTo - 1 ) ) << nTo;
+  }
+  for ( int n = 1; n < knGrown; ++n )
+    laCopy.emplaceAtEnd( n );
+  ASSERT_EQ( laCopy.NElements(), size_t( knGrown ) );
+  EXPECT_EQ( laCopy.ElGet( size_t( knGrown - 1 ) ), knGrown - 1 );
 }
 
 // Freed blocks are kept per thread: blocks freed on one thread and reused on another.

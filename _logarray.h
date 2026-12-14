@@ -45,6 +45,18 @@ public:
   static constexpr size_t s_knSingleBlockSizeLimit = ( 1ull << t_knPow2Min );
   // We allocate block pointers in blocks so that we don't have to reallocate every time - unless we decide to set this to one...
   static constexpr size_t s_knAllocateBlockPtrsInBlocksOf = 4;
+  // The pointers to blocks kept for _nBlocks blocks: s_knAllocateBlockPtrsInBlocksOf up to it, then doubled - so that
+  //  adding an element is amortised constant. They grew by s_knAllocateBlockPtrsInBlocksOf, each time copied whole:
+  //  past the boundary of the blocks' size that is quadratic - four million elements of xmlp's LogArray< ..., 2, 3 >
+  //  took 77 s to copy ( invalid's XL-4, 13 Dec 2026 ).
+  static_assert( !( s_knAllocateBlockPtrsInBlocksOf & ( s_knAllocateBlockPtrsInBlocksOf - 1 ) ) );
+  static constexpr size_t _NBlockPtrsFor( size_t _nBlocks ) noexcept
+  {
+    size_t nBlockPtrs = s_knAllocateBlockPtrsInBlocksOf;
+    while ( nBlockPtrs < _nBlocks )
+      nBlockPtrs <<= 1;
+    return nBlockPtrs;
+  }
   static constexpr bool s_kfUseFreeList = t_fUseFreeList;
   static constexpr size_t s_knFreeListMaxBlocks = 256; // The maximum number of blocks cached by each thread.
   static_assert( t_knPow2Max > t_knPow2Min, "Maximum power must be greater than minimum" );
@@ -140,7 +152,7 @@ public:
           size_t nElInBlock = NElementsAllocated() - 1;
           size_t nSizeBlock;
           const size_t knBlock = _NBlockFromEl( nElInBlock, nSizeBlock );
-          size_t nBlockPtrs = ( knBlock + 1 ) + ( s_knAllocateBlockPtrsInBlocksOf - ( knBlock + 1 ) ) % s_knAllocateBlockPtrsInBlocksOf;
+          size_t nBlockPtrs = _NBlockPtrsFor( knBlock + 1 );
           size_t nBlockCur = 0;
           for ( ; nBlockCur <= knBlock; ++nBlockCur )
             Assert( !!m_pptBlocksBegin[ nBlockCur ] );
@@ -522,7 +534,7 @@ public: // Allow access for testing.
     if ( ( 1 == nBlockNextEl ) && !nElInBlock )
     {
       // Transition from single block to multiple blocks:
-      size_t nBlockPtrs = (max)( size_t( 2 ), s_knAllocateBlockPtrsInBlocksOf );
+      size_t nBlockPtrs = _NBlockPtrsFor( 2 );
       _TyT ** pptBlockPtrs = (_TyT **)malloc( nBlockPtrs * sizeof( _TyT * ) );
       _TyT * ptNewBlock = (_TyT *)malloc( nBlockSize * sizeof( _TyT ) );
       if ( !pptBlockPtrs || !ptNewBlock )
@@ -533,8 +545,8 @@ public: // Allow access for testing.
       }
       *pptBlockPtrs = m_ptSingleBlock;
       pptBlockPtrs[ 1 ] = ptNewBlock;
-      if ( s_knAllocateBlockPtrsInBlocksOf > 2 )
-        memset( pptBlockPtrs + 2, 0, ( s_knAllocateBlockPtrsInBlocksOf - 2 ) * sizeof( _TyT * ) );
+      if ( nBlockPtrs > 2 )
+        memset( pptBlockPtrs + 2, 0, ( nBlockPtrs - 2 ) * sizeof( _TyT * ) );
       m_nElements = -( m_nElements + 1 );
       m_pptBlocksBegin = pptBlockPtrs; // We now own the malloc()'d memory.
       return ptNewBlock;
@@ -544,10 +556,11 @@ public: // Allow access for testing.
     {
       // Then we are adding a new block - check to see if we need to add block pointers:
       _TyT ** pptNewBlockPtrs = nullptr;
-      if ( !( nBlockNextEl % s_knAllocateBlockPtrsInBlocksOf ) )
+      size_t nNewBlocks = 0;
+      if ( nBlockNextEl == _NBlockPtrsFor( nBlockNextEl ) ) // Those there are are full.
       {
         // need to reallocate the block pointers - this is slightly tricky.
-        size_t nNewBlocks = nBlockNextEl + s_knAllocateBlockPtrsInBlocksOf;
+        nNewBlocks = _NBlockPtrsFor( nBlockNextEl + 1 );
         pptNewBlockPtrs = (_TyT **)malloc( nNewBlocks * sizeof( _TyT * ) );
         if ( !pptNewBlockPtrs )
           THROWNAMEDBADALLOC( "malloc failed" );
@@ -562,8 +575,8 @@ public: // Allow access for testing.
       // Everything is allocated now - we won't throw for the rest of this method.
       if ( pptNewBlockPtrs )
       {
-        if ( s_knAllocateBlockPtrsInBlocksOf > 1 )
-          memset( pptNewBlockPtrs + nBlockNextEl + 1, 0, ( s_knAllocateBlockPtrsInBlocksOf - 1 ) * sizeof( _TyT * ) );
+        if ( nNewBlocks > nBlockNextEl + 1 )
+          memset( pptNewBlockPtrs + nBlockNextEl + 1, 0, ( nNewBlocks - ( nBlockNextEl + 1 ) ) * sizeof( _TyT * ) );
         std::swap( m_pptBlocksBegin, pptNewBlockPtrs );
         ::free( pptNewBlockPtrs ); // free the old pointers - duh.
       }
@@ -600,8 +613,8 @@ protected:
     else
     {
       // We check now to find the size of the resultant set of required blocks and allocate it now to avoid any possibility of failure from here on out:
-      nBlockPtrsOld = ( nBlockTail + 1 ) + ( s_knAllocateBlockPtrsInBlocksOf - ( nBlockTail + 1 ) ) % s_knAllocateBlockPtrsInBlocksOf;
-      nBlockPtrsNew = nBlocksNew + ( s_knAllocateBlockPtrsInBlocksOf - nBlocksNew ) % s_knAllocateBlockPtrsInBlocksOf;
+      nBlockPtrsOld = _NBlockPtrsFor( nBlockTail + 1 );
+      nBlockPtrsNew = _NBlockPtrsFor( nBlocksNew );
       if ( nBlockPtrsOld == nBlockPtrsNew )
         pptBlockPtrsNew = m_pptBlocksBegin; // note that this may be the single block - but we don't care.
       else
