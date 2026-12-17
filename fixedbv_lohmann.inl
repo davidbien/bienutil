@@ -21,6 +21,7 @@ template < size_t t_kN, typename t_TyT > struct adl_serializer< FixedBV< t_kN, t
   }
   static void from_json( const json & j, FixedBV< t_kN, t_TyT > & obj )
   {
+    obj.reset(); // get_to() an object already holding bits: only the json's (C1-14)
     for ( size_t pos : j )
     {
       VerifyThrowSz( pos < t_kN, "Invalid bit index [%zu].", pos );

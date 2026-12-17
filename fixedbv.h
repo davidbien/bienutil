@@ -38,6 +38,7 @@ public:
   _TyThis & operator=( _TyThis && ) = default;
 
   FixedBV( std::initializer_list< size_t > init )
+    : m_rgT{} // the bits are OR-ed in - from zero (C1-14)
   {
     for ( size_t pos : init )
     {
