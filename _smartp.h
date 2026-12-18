@@ -4,6 +4,9 @@
 //    (See accompanying file LICENSE_1_0.txt or copy at
 //          https://www.boost.org/LICENSE_1_0.txt).
 
+#include <cstdlib> // free()
+#include <exception> // std::exception_ptr, std::current_exception ( invalid's infrastructure faults, row 12 ).
+
 __BIENUTIL_BEGIN_NAMESPACE
 
 // _smartp.h
