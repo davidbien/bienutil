@@ -187,6 +187,47 @@ TEST( StrWRsv, Compare )
   EXPECT_TRUE( ( strA <=> strA ) == 0 );
 }
 
+// A NUL is a character of the string, in the buffer as in a string object: its length is all of it, and it compares
+//  by all of it - as before where there is no NUL.
+TEST( StrWRsv, ANulIsOfTheString )
+{
+  for ( size_t nLen : { 1, 2, 10, 46, 47, 48, 60 } )
+    for ( size_t nAt : { size_t( 0 ), nLen / 2, nLen - 1 } )
+    {
+      std::string strStd( nLen, 'z' );
+      strStd[nAt] = 0;
+      _TyStr str( strStd );
+      EXPECT_EQ( str.length(), nLen ) << nLen << " " << nAt;
+      EXPECT_EQ( std::string( str.c_str(), str.length() ), strStd ) << nLen << " " << nAt;
+      _TyStr strCopy( str ), strMoved, strAssigned;
+      EXPECT_EQ( strCopy.length(), nLen );
+      strMoved = std::move( strCopy );
+      EXPECT_EQ( strMoved.length(), nLen );
+      strAssigned.assign( strStd.c_str(), strStd.length() );
+      EXPECT_EQ( strAssigned.length(), nLen );
+      _TyStr strAppended( "y" );
+      strAppended.append( strStd.c_str(), strStd.length() );
+      EXPECT_EQ( strAppended.length(), nLen + 1 );
+      _TyStr strResized( str );
+      strResized.resize( nLen + 2, 'r' );
+      EXPECT_EQ( std::string( strResized.c_str(), strResized.length() ), strStd + "rr" );
+    }
+  const _TyStr strA( std::string( "a\0x", 3 ) ), strB( std::string( "a\0y", 3 ) ), strShort( "a" );
+  EXPECT_TRUE( strA < strB );
+  EXPECT_TRUE( strA != strB );
+  EXPECT_TRUE( strShort < strA );
+  EXPECT_TRUE( strA == _TyStr( std::string( "a\0x", 3 ) ) );
+  // Default made, and cleared: empty.
+  _TyStr strEmpty;
+  EXPECT_EQ( strEmpty.length(), 0u );
+  _TyStr strCleared( strA );
+  strCleared.clear();
+  EXPECT_EQ( strCleared.length(), 0u );
+  // The order of strings with no NUL is as before: a byte of 0x80 or more is a negative char.
+  EXPECT_TRUE( _TyStr( "a" ) > _TyStr( "a\x80" ) );
+  EXPECT_TRUE( _TyStr( "a" ) < _TyStr( "ab" ) );
+}
+
 // The string object is made in the buffer, so the buffer is aligned as it, wherever a StrWRsv stands: after a single
 //  character in a structure, in an array, in a container's node. Before, a StrWRsv was aligned as a character and
 //  its string object stood at the address the member happened to have ( the undefined behavior sanitizer: "constructor

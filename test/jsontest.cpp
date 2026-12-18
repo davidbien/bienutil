@@ -137,6 +137,30 @@ TEST( JsonRead, UnicodeEscapesAreUtf8 )
   EXPECT_STREQ( JvParse( R"({"\u00e9":1})" ).begin().GetKeyValue().first.c_str(), "\xC3\xA9" );
 }
 
+// \u0000 is a character of the string ( RFC 8259 ): the value is all of it, the NUL and what follows - in the reserve
+//  buffer and in a string object alike, and as a key. It was cut at the NUL when the string was short ( StrWRsv took
+//  its length from the first NUL ).
+TEST( JsonRead, AnEscapedNulIsOfTheString )
+{
+  const std::string strShort( "catalog/www.w3.org/2001/XMLSchema.dtd\0x", 39 );
+  EXPECT_EQ( JvParse( R"("catalog/www.w3.org/2001/XMLSchema.dtd\u0000x")" ).StrGet().length(), strShort.length() );
+  EXPECT_EQ( std::string( JvParse( R"("catalog/www.w3.org/2001/XMLSchema.dtd\u0000x")" ).StrGet().c_str(), strShort.length() ), strShort );
+  for ( const std::string & rstrExpect : { std::string( "\0", 1 ), std::string( "a\0", 2 ), std::string( "\0\0b", 3 ), std::string( 46, 'n' ) + std::string( "\0", 1 ),
+                                           std::string( 30, 'p' ) + std::string( "\0", 1 ) + std::string( 30, 'q' ) } )
+  {
+    std::string strJson( "\"" );
+    for ( char c : rstrExpect )
+      strJson += c ? std::string( 1, c ) : std::string( "\\u0000" );
+    strJson += "\"";
+    const _TyJv jv = JvParse( strJson );
+    EXPECT_EQ( jv.StrGet().length(), rstrExpect.length() ) << strJson;
+    EXPECT_EQ( std::string( jv.StrGet().c_str(), jv.StrGet().length() ), rstrExpect ) << strJson;
+  }
+  // Two keys which differ only after a NUL are two keys.
+  const _TyJv jvObj = JvParse( R"({"k\u0000a":1,"k\u0000b":2})" );
+  EXPECT_EQ( jvObj.GetSize(), 2u );
+}
+
 TEST( JsonRead, StringsRefused )
 {
   for ( const char * psz : { "\"", "\"abc", "\"\\\"", "\"\\x\"", "\"\\u12\"", "\"\\u12g4\"", "\"\\U0041\"", "'abc'", "[\"a]", "\"\\ud83d\"", "\"\\ud83dx\"", "\"\\ud83d\\u0041\"", "\"\\ude00\"" } )

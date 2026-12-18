@@ -17,12 +17,16 @@
 __BIENUTIL_BEGIN_NAMESPACE
 
 // StrWRsv:
-// String with reserve. We don't store a length because we assume that in the places we will use this we won't need a length often.
+// String with reserve. A string shorter than the reserve is kept in the buffer, its length in the buffer's last element
+//  as the room left - t_kstReserve - 1 - length - which is 0, the terminator, when the buffer is full; a longer string
+//  is a string object made in the buffer, and the last element is then the greatest value of a character. A NUL is a
+//  character of the string like any other ( JSON's \u0000 ): the length is never taken from the first NUL.
 template <class t_tyStrBase = std::string, typename t_tyStrBase::size_type t_kstReserve = 48>
 class StrWRsv
 {
   typedef StrWRsv _tyThis;
   static_assert(t_kstReserve - 1 >= sizeof(t_tyStrBase)); // We reserve a single byte for flags.
+  static_assert(t_kstReserve - 1 < (std::numeric_limits<std::make_unsigned_t<typename t_tyStrBase::value_type>>::max)()); // The room left is never the flag of a string object.
 public:
   typedef typename t_tyStrBase::value_type value_type;
   typedef typename t_tyStrBase::size_type size_type;
@@ -36,20 +40,24 @@ public:
   StrWRsv()
   {
     Assert(!FHasStringObj());
+    _SetBufferLength(0);
   }
   StrWRsv(StrWRsv const &_r)
   {
     Assert(!FHasStringObj());
+    _SetBufferLength(0);
     assign(_r.c_str(), _r.length());
   }
   StrWRsv(StrWRsv &&_rr)
   {
     Assert(!FHasStringObj());
+    _SetBufferLength(0);
     swap(_rr);
   }
   StrWRsv(const _tyChar *_psz)
   {
     Assert(!FHasStringObj());
+    _SetBufferLength(0);
     if (!_psz)
       return;
     assign(_psz);
@@ -57,11 +65,13 @@ public:
   StrWRsv(t_tyStrBase const &_rstr)
   {
     Assert(!FHasStringObj());
+    _SetBufferLength(0);
     assign(_rstr.c_str(), _rstr.length());
   }
   StrWRsv(t_tyStrBase && _rrstr)
   {
     Assert(!FHasStringObj());
+    _SetBufferLength(0);
     *this = std::move(_rrstr);
   }
   ~StrWRsv()
@@ -148,7 +158,15 @@ public:
   }
   size_type length() const
   {
-    return FHasStringObj() ? _PGetStrBase()->length() : StrNLen(m_rgtcBuffer);
+    return FHasStringObj() ? _PGetStrBase()->length() : size_type(t_kstReserve - 1 - UFlags());
+  }
+  // The string in the buffer is _stLen characters: its terminator, and the room left in the last element ( one and the
+  //  same element when the buffer is full ).
+  void _SetBufferLength(size_type _stLen)
+  {
+    Assert(_stLen < t_kstReserve);
+    m_rgtcBuffer[_stLen] = 0;
+    m_rgtcBuffer[t_kstReserve - 1] = _tyChar(t_kstReserve - 1 - _stLen);
   }
 
   void _ClearFlags()
@@ -183,7 +201,7 @@ public:
   void clear()
   {
     _ClearStrObj();
-    m_rgtcBuffer[0] = 0; // length = 0.
+    _SetBufferLength(0);
   }
   // As std::basic_string::resize(): the characters there are kept, those added are _ch.
   void resize(size_type _stLen, _tyChar _ch = 0)
@@ -201,7 +219,7 @@ public:
       }
       for (size_type st = stLenCur; st < _stLen; ++st)
         m_rgtcBuffer[st] = _ch;
-      m_rgtcBuffer[_stLen] = 0;
+      _SetBufferLength(_stLen);
     }
     else if (FHasStringObj())
     {
@@ -226,7 +244,7 @@ public:
     {
       _ClearStrObj();
       memmove(m_rgtcBuffer, _psz, _stLen * sizeof(_tyChar)); // account for possible overlap.
-      m_rgtcBuffer[_stLen] = 0;
+      _SetBufferLength(_stLen);
     }
     else if (FHasStringObj())
     {
@@ -267,7 +285,7 @@ public:
       if (stLenCur + _stLenAdd < t_kstReserve)
       {
         memmove(m_rgtcBuffer + stLenCur, _psz, _stLenAdd * sizeof(_tyChar));
-        m_rgtcBuffer[stLenCur + _stLenAdd] = 0;
+        _SetBufferLength(stLenCur + _stLenAdd);
       }
       else
       {
@@ -301,9 +319,25 @@ public:
   {
     return ICompare(_r);
   }
+  // By all the characters of each: where neither has a NUL, the order of ICompareStr() - the shorter one's terminator,
+  //  0, compared with the longer one's character there ( a char of 0x80 or more is less than 0 where char is signed ).
   std::strong_ordering ICompare(_tyThis const &_r) const
   {
-    return ICompareStr(c_str(), _r.c_str());
+    const _tyChar *pcLeft = c_str(), *pcRight = _r.c_str();
+    const size_type stLeft = length(), stRight = _r.length();
+    for (size_type st = 0;; ++st)
+    {
+      const bool fLeftEnd = st >= stLeft, fRightEnd = st >= stRight;
+      if (fLeftEnd && fRightEnd)
+        return std::strong_ordering::equal;
+      const _tyChar tchLeft = fLeftEnd ? _tyChar(0) : pcLeft[st], tchRight = fRightEnd ? _tyChar(0) : pcRight[st];
+      if (tchLeft != tchRight)
+        return (tchLeft < tchRight) ? std::strong_ordering::less : std::strong_ordering::greater;
+      if (fLeftEnd) // The right has a NUL here and goes on.
+        return std::strong_ordering::less;
+      if (fRightEnd)
+        return std::strong_ordering::greater;
+    }
   }
   bool operator<(_tyThis const &_r) const
   {
@@ -354,7 +388,7 @@ protected:
   //  it with an instruction which faults there ). alignas is C++11's: clang, gcc and MSVC alike. For the default
   //  reserve of 48 characters the size is unchanged - 48 is a multiple of 8 - only the alignment grows.
   alignas(t_tyStrBase) _tyChar m_rgtcBuffer[t_kstReserve]{}; // This may contain a null terminated string or it may contain the string object.
-                                        // The last byte are the flags which are zero when we are using the buffer, and non-zero (-1) when there is a string lifetime present.
+                                        // The last element is the room left, t_kstReserve - 1 - length, when we are using the buffer, and the greatest value (-1) when there is a string lifetime present.
 };
 
 __BIENUTIL_END_NAMESPACE
